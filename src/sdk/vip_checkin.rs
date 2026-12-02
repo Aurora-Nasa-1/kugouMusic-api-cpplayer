@@ -134,7 +134,15 @@ fn save_persisted_state(dir: &std::path::Path, uid: &str, state: &AttemptState, 
 }
 
 fn extract_auth(cookie: &Value) -> Option<(String, String)> {
-    let obj = cookie.as_object()?;
+    let normalized;
+    let obj = match cookie {
+        Value::Object(obj) => obj,
+        Value::String(s) => {
+            normalized = crate::util::cookie_string_to_json(s);
+            normalized.as_object()?
+        }
+        _ => return None,
+    };
     let uid = ["userid", "userId", "uid"]
         .iter()
         .find_map(|k| obj.get(*k).and_then(convert::value_to_string))

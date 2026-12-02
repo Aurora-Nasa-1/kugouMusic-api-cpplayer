@@ -43,15 +43,39 @@ impl KugouSession {
     }
 
     fn cookie_value(&self) -> Value {
+        let mut map = serde_json::Map::new();
         if let Some(cred) = &self.credential {
-            if !cred.trim().is_empty() {
-                if let Ok(Value::Object(map)) = serde_json::from_str(cred) {
-                    return Value::Object(map);
+            let trimmed = cred.trim();
+            if !trimmed.is_empty() {
+                if let Ok(Value::Object(parsed)) = serde_json::from_str::<Value>(trimmed) {
+                    map = parsed;
+                } else if trimmed.contains('=') {
+                    if let Value::Object(parsed) = crate::util::cookie_string_to_json(trimmed) {
+                        for (k, v) in parsed {
+                            if !k.is_empty() {
+                                map.insert(k, v);
+                            }
+                        }
+                    }
+                } else {
+                    map.insert("token".to_string(), json!(trimmed));
                 }
-                return Value::String(cred.clone());
             }
         }
-        json!({})
+        let has_uid = ["userid", "userId", "uid"].iter().any(|k| {
+            map.get(*k)
+                .and_then(convert::value_to_string)
+                .is_some_and(|v| !v.trim().is_empty() && v.trim() != "0")
+        });
+        if !has_uid {
+            if let Some(aid) = &self.account_id {
+                let trimmed = aid.trim();
+                if !trimmed.is_empty() && trimmed != "0" {
+                    map.insert("userid".to_string(), json!(trimmed));
+                }
+            }
+        }
+        Value::Object(map)
     }
 
     fn failure_bytes(category: &str, message: &str) -> Vec<u8> {
@@ -2464,5 +2488,29 @@ mod tests {
         let mut r = WireReader::new(&snap_resp[1..]);
         let failure = Failure::read(&mut r).unwrap();
         assert_eq!(failure.category, "Authentication");
+    }
+
+    #[test]
+    fn test_cookie_value_parses_cookie_string_and_account_id() {
+        let session = KugouSession::new(
+            "kugou".into(),
+            Some("2489811067".into()),
+            Some("token=tok_abc; userid=2489811067; vip_type=6".into()),
+            None,
+        );
+        let cookie = session.cookie_value();
+        assert_eq!(cookie["token"], json!("tok_abc"));
+        assert_eq!(cookie["userid"], json!("2489811067"));
+        assert_eq!(session.current_user_id().as_deref(), Some("2489811067"));
+
+        let bare_token_session = KugouSession::new(
+            "kugou".into(),
+            Some("2489811067".into()),
+            Some("bare_tok_xyz".into()),
+            None,
+        );
+        let bare_cookie = bare_token_session.cookie_value();
+        assert_eq!(bare_cookie["token"], json!("bare_tok_xyz"));
+        assert_eq!(bare_cookie["userid"], json!("2489811067"));
     }
 }

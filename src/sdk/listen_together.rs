@@ -100,7 +100,11 @@ impl UpstreamExecutor for RealUpstream {
 }
 
 fn require_auth(cookie: &Value) -> Result<(String, Value), (String, String)> {
-    let uid = cookie
+    let mut prepared = match cookie {
+        Value::String(s) => crate::util::cookie_string_to_json(s),
+        other => other.clone(),
+    };
+    let uid = prepared
         .as_object()
         .and_then(|obj| {
             ["userid", "userId", "uid"]
@@ -114,7 +118,7 @@ fn require_auth(cookie: &Value) -> Result<(String, Value), (String, String)> {
                 "Listen Together requires an authenticated Kugou account".to_string(),
             )
         })?;
-    let token = cookie
+    let token = prepared
         .as_object()
         .and_then(|obj| obj.get("token").and_then(convert::value_to_string))
         .map(|s| s.trim().to_string())
@@ -126,7 +130,6 @@ fn require_auth(cookie: &Value) -> Result<(String, Value), (String, String)> {
             )
         })?;
     let _ = token;
-    let mut prepared = cookie.clone();
     crate::device::ensure_registered();
     crate::device::merge_device_identity(&mut prepared);
     Ok((uid, prepared))
@@ -236,12 +239,25 @@ fn extract_room_id(body: &Value) -> Option<String> {
             "/data/room_id",
             "/data/roomid",
             "/data/groupid",
+            "/data/group_id",
+            "/data/roomId",
+            "/data/groupId",
+            "/data/id",
             "/data/roomInfo/room_id",
             "/data/roomInfo/roomid",
             "/data/roomInfo/groupid",
+            "/data/roomInfo/group_id",
+            "/data/room_info/room_id",
+            "/data/room_info/roomid",
+            "/data/room_info/groupid",
+            "/data/room_info/group_id",
             "/room_id",
             "/roomid",
             "/groupid",
+            "/group_id",
+            "/roomId",
+            "/groupId",
+            "/id",
         ],
     );
     let trimmed = id.trim();
@@ -529,25 +545,48 @@ fn build_audios_payload(
     Value::Array(items)
 }
 
+fn is_not_in_room_response(body: &Value) -> bool {
+    if matches!(upstream_error_code(body), Some(40007)) {
+        return true;
+    }
+    let msg = upstream_message(body).to_ascii_lowercase();
+    msg.contains("不在房间") || msg.contains("未在房间") || msg.contains("not in room")
+}
+
 pub fn get_status(
     exec: &mut impl UpstreamExecutor,
     cookie: &Value,
 ) -> Result<ListenStatus, (String, String)> {
     let (my_uid, prepared) = require_auth(cookie)?;
-    let body = exec
-        .call(
-            UpstreamTarget::Room,
-            &json!({
-                "operation": "status",
-                "biz": MUSIC_ROOM_BIZ,
-                "room_id": "",
-                "groupid": "",
-                "cookie": prepared,
-            }),
-        )
-        .map_err(|(s, b)| map_http_error(s, &b, "Failed to query listen-together status"))?;
+    let body = match exec.call(
+        UpstreamTarget::Room,
+        &json!({
+            "operation": "status",
+            "biz": MUSIC_ROOM_BIZ,
+            "room_id": "",
+            "groupid": "",
+            "cookie": prepared,
+        }),
+    ) {
+        Ok(b) => b,
+        Err((_, b)) if is_not_in_room_response(&b) => {
+            return Ok(ListenStatus {
+                inRoom: false,
+                room: None,
+                connectionStatus: Some("NOT_CONNECTED".to_string()),
+            });
+        }
+        Err((s, b)) => return Err(map_http_error(s, &b, "Failed to query listen-together status")),
+    };
 
     if !upstream_ok(&body) {
+        if is_not_in_room_response(&body) {
+            return Ok(ListenStatus {
+                inRoom: false,
+                room: None,
+                connectionStatus: Some("NOT_CONNECTED".to_string()),
+            });
+        }
         return Err(map_business_error(
             &body,
             "Failed to query listen-together status",
@@ -597,6 +636,7 @@ pub fn create_room(
                 "biz": MUSIC_ROOM_BIZ,
                 "room_privacy": 2,
                 "capacity": 5,
+                "introduction": "一起听",
                 "cookie": prepared,
             }),
         )
@@ -612,7 +652,7 @@ pub fn create_room(
     let room_id = extract_room_id(&body).ok_or_else(|| {
         (
             "InvalidResponse".to_string(),
-            "Kugou create-room response is missing room_id/groupid".to_string(),
+            format!("Kugou create-room response is missing room_id/groupid: {}", body),
         )
     })?;
 
@@ -1475,6 +1515,30 @@ mod tests {
         };
         let err = get_status(&mut mock, &json!({})).unwrap_err();
         assert_eq!(err.0, "Authentication");
+    }
+
+    #[test]
+    fn test_create_room_accepts_cookie_string_credential() {
+        let mut mock = MockUpstream {
+            calls: Vec::new(),
+            handler: Box::new(|target, payload| {
+                let op = payload.get("operation").and_then(Value::as_str).unwrap_or("");
+                match (target, op) {
+                    (UpstreamTarget::Room, "create") => Ok(json!({
+                        "status": 1,
+                        "data": { "group_id": "555111222" }
+                    })),
+                    _ => Ok(json!({ "status": 1 })),
+                }
+            }),
+        };
+        let room = create_room(
+            &mut mock,
+            &json!("token=tok_str; userid=2489811067; vip_type=6"),
+        )
+        .expect("cookie string credential should be accepted");
+        assert_eq!(room.id, "555111222");
+        assert_eq!(room.creatorId.as_deref(), Some("2489811067"));
     }
 
     #[test]
