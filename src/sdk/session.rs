@@ -3,7 +3,9 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::sdk::convert;
+use crate::sdk::listen_together::{self, RealUpstream};
 use crate::sdk::protocol::*;
+use crate::sdk::vip_checkin;
 use crate::sdk::wire::{WireReader, WireWriter};
 use crate::sdk::wire_models::*;
 use crate::standard_api;
@@ -68,6 +70,30 @@ impl KugouSession {
         writer.write_byte(0); // 0 = success
         record.write_to(&mut writer);
         writer.finish()
+    }
+
+    fn finish_result<T: WireWritable>(res: Result<T, (String, String)>) -> Vec<u8> {
+        match res {
+            Ok(value) => Self::success_bytes(&value),
+            Err((category, message)) => Self::failure_bytes(&category, &message),
+        }
+    }
+
+    fn dispatch_lt<Req, Resp, F>(
+        r: &mut WireReader,
+        read_req: impl FnOnce(&mut WireReader) -> Result<Req, String>,
+        handler: F,
+    ) -> Vec<u8>
+    where
+        Resp: WireWritable,
+        F: FnOnce(&mut RealUpstream, &Req) -> Result<Resp, (String, String)>,
+    {
+        let req = match read_req(r) {
+            Ok(v) => v,
+            Err(e) => return Self::failure_bytes("InvalidResponse", &e),
+        };
+        let mut exec = RealUpstream;
+        Self::finish_result(handler(&mut exec, &req))
     }
 
     fn standard_failure(res: &Value) -> Option<(String, String)> {
@@ -341,10 +367,20 @@ impl KugouSession {
                         "discovery.hotSearches".into(),
                         "discovery.searchSuggestions".into(),
                         "accounts.session".into(),
+                        "accounts.signin".into(),
                         "auth.actions".into(),
                         "comments.delete".into(),
                         "tracks.available".into(),
                         "media.qualities".into(),
+                        "listenTogether.status".into(),
+                        "listenTogether.create".into(),
+                        "listenTogether.check".into(),
+                        "listenTogether.accept".into(),
+                        "listenTogether.end".into(),
+                        "listenTogether.heartbeat".into(),
+                        "listenTogether.snapshot".into(),
+                        "listenTogether.command".into(),
+                        "listenTogether.queue".into(),
                     ],
                 };
                 Self::success_bytes(&caps)
@@ -1679,6 +1715,7 @@ impl KugouSession {
                 let res = standard_api::handle_api("login/status", &params);
                 let profile = res.pointer("/data/profile");
                 if let Some(prof) = profile {
+                    vip_checkin::maybe_auto_claim_daily_vip(&cookie, self.settings.as_deref());
                     let uid = convert::first_string(prof, &["/userId", "/userid", "/id"]);
                     let nickname = convert::first_string(prof, &["/nickname", "/username"]);
                     let avatar = convert::first_string(prof, &["/avatarUrl", "/userpic"]).replace("{size}", "200");
@@ -1697,6 +1734,13 @@ impl KugouSession {
                     })
                 }
             }
+
+            OP_DAILYSIGNIN => Self::finish_result(
+                vip_checkin::claim_daily_vip(&cookie).map(|outcome| SigninResult {
+                    success: outcome.success,
+                    points: None,
+                }),
+            ),
 
             OP_AUTHENTICATE => {
                 let req = match AuthActionRequest::read(&mut r) {
@@ -2007,6 +2051,59 @@ impl KugouSession {
                 }
             }
 
+            OP_GETLISTENTOGETHERSTATUS => {
+                let mut exec = RealUpstream;
+                Self::finish_result(listen_together::get_status(&mut exec, &cookie))
+            }
+
+            OP_CREATELISTENTOGETHERROOM => {
+                let mut exec = RealUpstream;
+                Self::finish_result(listen_together::create_room(&mut exec, &cookie))
+            }
+
+            OP_CHECKLISTENTOGETHERROOM => {
+                Self::dispatch_lt(&mut r, ListenInvitationRequest::read, |exec, req| {
+                    listen_together::check_room(exec, &cookie, req)
+                })
+            }
+
+            OP_ACCEPTLISTENTOGETHERINVITATION => {
+                Self::dispatch_lt(&mut r, ListenInvitationRequest::read, |exec, req| {
+                    listen_together::accept_invitation(exec, &cookie, req)
+                })
+            }
+
+            OP_ENDLISTENTOGETHER => {
+                Self::dispatch_lt(&mut r, ListenRoomRequest::read, |exec, req| {
+                    listen_together::end_room(exec, &cookie, req)
+                })
+            }
+
+            OP_HEARTBEATLISTENTOGETHER => {
+                Self::dispatch_lt(&mut r, ListenHeartbeatRequest::read, |exec, req| {
+                    listen_together::heartbeat(exec, &cookie, req)
+                })
+            }
+
+            OP_GETLISTENTOGETHERSNAPSHOT => {
+                let my_uid = self.current_user_id();
+                Self::dispatch_lt(&mut r, ListenRoomRequest::read, |exec, req| {
+                    listen_together::get_snapshot(exec, &cookie, my_uid.as_deref(), req)
+                })
+            }
+
+            OP_SENDLISTENTOGETHERCOMMAND => {
+                Self::dispatch_lt(&mut r, ListenCommandRequest::read, |exec, req| {
+                    listen_together::send_command(exec, &cookie, req)
+                })
+            }
+
+            OP_SYNCLISTENTOGETHERQUEUE => {
+                Self::dispatch_lt(&mut r, ListenQueueRequest::read, |exec, req| {
+                    listen_together::sync_queue(exec, &cookie, req)
+                })
+            }
+
             _ => Self::failure_bytes("Unsupported", &format!("Operation {} is not supported by Kugou provider", operation)),
         }
     }
@@ -2055,7 +2152,13 @@ impl_wire_writable!(
     AccountSession,
     AuthActionResult,
     QualityPage,
-    TrackAvailability
+    TrackAvailability,
+    SigninResult,
+    ListenStatus,
+    ListenRoom,
+    ListenRoomCheck,
+    ListenHeartbeat,
+    ListenSnapshot
 );
 
 #[cfg(test)]
@@ -2075,11 +2178,21 @@ mod tests {
             "recommendations.similarSongs",
             "recommendations.intelligenceSongs",
             "discovery.searchSuggestions",
+            "accounts.signin",
             "auth.actions",
             "tracks.available",
             "media.qualities",
             "recommendations.songs",
             "recommendations.playlists",
+            "listenTogether.status",
+            "listenTogether.create",
+            "listenTogether.check",
+            "listenTogether.accept",
+            "listenTogether.end",
+            "listenTogether.heartbeat",
+            "listenTogether.snapshot",
+            "listenTogether.command",
+            "listenTogether.queue",
         ];
 
         for cap in expected_caps {
@@ -2318,5 +2431,38 @@ mod tests {
             }),
         );
         assert_eq!(resp[0], 0);
+    }
+
+    #[test]
+    fn test_daily_signin_and_listen_together_require_auth_over_wire() {
+        let session = KugouSession::new("kugou".into(), None, None, None);
+
+        let signin_resp = session.dispatch(OP_DAILYSIGNIN, &[]);
+        assert_eq!(signin_resp[0], 1);
+        let mut r = WireReader::new(&signin_resp[1..]);
+        let failure = Failure::read(&mut r).unwrap();
+        assert_eq!(failure.category, "Authentication");
+
+        for op in [
+            OP_GETLISTENTOGETHERSTATUS,
+            OP_CREATELISTENTOGETHERROOM,
+        ] {
+            let resp = session.dispatch(op, &[]);
+            assert_eq!(resp[0], 1, "op {op} should fail without auth");
+            let mut r = WireReader::new(&resp[1..]);
+            let failure = Failure::read(&mut r).unwrap();
+            assert_eq!(failure.category, "Authentication", "op {op}");
+        }
+
+        let mut w = WireWriter::new();
+        ListenRoomRequest {
+            roomId: "12345".into(),
+        }
+        .write(&mut w);
+        let snap_resp = session.dispatch(OP_GETLISTENTOGETHERSNAPSHOT, &w.finish());
+        assert_eq!(snap_resp[0], 1);
+        let mut r = WireReader::new(&snap_resp[1..]);
+        let failure = Failure::read(&mut r).unwrap();
+        assert_eq!(failure.category, "Authentication");
     }
 }

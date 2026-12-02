@@ -1,7 +1,7 @@
 {
   "id": "kugou",
   "name": "酷狗音乐",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "type": "native",
   "contract": "kmp-sdk-v1",
   "entryPoint": "kugou_music_rs.dll",
@@ -61,10 +61,29 @@
     "discovery.hotSearches",
     "discovery.searchSuggestions",
     "accounts.session",
+    "accounts.signin",
     "auth.actions",
     "comments.delete",
     "tracks.available",
-    "media.qualities"
+    "media.qualities",
+    "listenTogether.status",
+    "listenTogether.create",
+    "listenTogether.check",
+    "listenTogether.accept",
+    "listenTogether.end",
+    "listenTogether.heartbeat",
+    "listenTogether.snapshot",
+    "listenTogether.command",
+    "listenTogether.queue"
+  ],
+  "settingsSchema": [
+    {
+      "key": "auto_daily_vip",
+      "label": "每日自动领取概念 VIP",
+      "type": "switch",
+      "default": "true",
+      "description": "已登录酷狗账号时，在会话检查或启动时自动尝试每日听歌领概念版 1 天 VIP（每日每个账号最多尝试一次）"
+    }
   ],
   "sdkOrigins": []
 }
