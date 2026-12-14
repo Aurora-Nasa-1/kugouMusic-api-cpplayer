@@ -247,7 +247,9 @@ jobs:
         run: |
           cargo build --locked --release --lib --features jni --target ${{ matrix.target }}
           lib=target/${{ matrix.target }}/release/libkugou_music_rs.dylib
-          lipo -verify_arch "${{ matrix.arch == 'aarch64' && 'arm64' || 'x86_64' }}" "$lib"
+          # lipo 的参数顺序是「文件在前、命令在后」：写成 libp -verify_arch <arch> <file>
+          # 会把路径当成架构名，报 "unknown architecture specification flag"。
+          lipo "$lib" -verify_arch "${{ matrix.arch == 'aarch64' && 'arm64' || 'x86_64' }}"
           python -c 'import ctypes, sys; lib = ctypes.CDLL(sys.argv[1]); assert lib.cpp_abi_version() == 1; getattr(lib, "Java_cp_player_sdk_jni_NativeSession_invokeNative")' "$lib"
           python scripts/package_module.py --platform macos \
             --lib ${{ matrix.arch }}="$lib" \

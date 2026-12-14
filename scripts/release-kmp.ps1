@@ -85,7 +85,15 @@ if (!$AssetsDirectory) {
         if (!$runId) { Start-Sleep -Seconds 5 }
     } until ($runId -or [DateTime]::UtcNow -ge $deadline)
     if (!$runId) { throw "GitHub Actions did not report a build for $tag." }
-    gh run watch $runId --repo $providerRepo --exit-status
+    # 不能对整体结论用 --exit-status：JNI smoke 是 informational 任务，CI 网络
+    # 访问不到酷狗上游就会失败，整体 conclusion 跟着变 failure，但 Release 早已
+    # 正常产出。真正的判据是 Release 里七个 ZIP + 校验和是否齐备（下面会逐一下载
+    # 并比对 SHA-256），所以这里只看结论、不因它中断。
+    gh run watch $runId --repo $providerRepo
+    $conclusion = gh run view $runId --repo $providerRepo --json conclusion --jq '.conclusion'
+    if ($conclusion -ne 'success') {
+        Write-Output "Workflow $runId concluded '$conclusion'; release assets must still be complete to continue."
+    }
 
     $AssetsDirectory = Join-Path $scratch.FullName 'assets'
     gh release download $tag --repo $providerRepo --dir $AssetsDirectory --pattern '*.zip' --pattern 'SHA256SUMS.txt'

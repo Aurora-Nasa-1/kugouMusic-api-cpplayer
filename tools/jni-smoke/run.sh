@@ -18,6 +18,10 @@ if [ ! -f "$LIB" ]; then
     exit 2
 fi
 
+# System.load 只接受绝对路径：CI 里传的是 target/release/... 这样的相对路径，
+# 直接交给 Java 会抛 "Expecting an absolute path of the library"。
+LIB="$(cd "$(dirname "$LIB")" && pwd)/$(basename "$LIB")"
+
 rm -rf "$OUT"
 mkdir -p "$OUT"
 javac -encoding UTF-8 -d "$OUT" "$ROOT/tools/jni-smoke/JniProvider.java"
