@@ -39,6 +39,7 @@ pub struct Track {
     pub durationMs: i64,
     pub album: Option<String>,
     pub coverUrl: Option<String>,
+    pub albumId: Option<String>,
 }
 
 impl Default for Track {
@@ -50,6 +51,7 @@ impl Default for Track {
             durationMs: 0,
             album: None,
             coverUrl: None,
+            albumId: None,
         }
     }
 }
@@ -63,6 +65,7 @@ impl Track {
             durationMs: r.read_long()?,
             album: r.read_optional(|r| r.read_string())?,
             coverUrl: r.read_optional(|r| r.read_string())?,
+            albumId: r.read_optional(|r| r.read_string())?,
         })
     }
 
@@ -73,6 +76,7 @@ impl Track {
         w.write_long(*&self.durationMs);
         w.write_optional(&self.album, |w, v| { w.write_string(v); });
         w.write_optional(&self.coverUrl, |w, v| { w.write_string(v); });
+        w.write_optional(&self.albumId, |w, v| { w.write_string(v); });
     }
 }
 
@@ -468,6 +472,207 @@ impl Failure {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Problem {
+    pub category: String,
+    pub message: String,
+    pub reason: Option<String>,
+    pub userMessage: Option<String>,
+    pub upstreamCode: Option<String>,
+    pub retryable: Option<bool>,
+    pub retryAfterMs: Option<i64>,
+    pub recoveryAction: Option<String>,
+}
+
+impl Default for Problem {
+    fn default() -> Self {
+        Self {
+            category: String::new(),
+            message: String::new(),
+            reason: None,
+            userMessage: None,
+            upstreamCode: None,
+            retryable: None,
+            retryAfterMs: None,
+            recoveryAction: None,
+        }
+    }
+}
+
+impl Problem {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            category: r.read_string()?,
+            message: r.read_string()?,
+            reason: r.read_optional(|r| r.read_string())?,
+            userMessage: r.read_optional(|r| r.read_string())?,
+            upstreamCode: r.read_optional(|r| r.read_string())?,
+            retryable: r.read_optional(|r| r.read_bool())?,
+            retryAfterMs: r.read_optional(|r| r.read_long())?,
+            recoveryAction: r.read_optional(|r| r.read_string())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.category);
+        w.write_string(&self.message);
+        w.write_optional(&self.reason, |w, v| { w.write_string(v); });
+        w.write_optional(&self.userMessage, |w, v| { w.write_string(v); });
+        w.write_optional(&self.upstreamCode, |w, v| { w.write_string(v); });
+        w.write_optional(&self.retryable, |w, v| { w.write_bool(*v); });
+        w.write_optional(&self.retryAfterMs, |w, v| { w.write_long(*v); });
+        w.write_optional(&self.recoveryAction, |w, v| { w.write_string(v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiagnosticEntry {
+    pub key: String,
+    pub value: String,
+}
+
+impl Default for DiagnosticEntry {
+    fn default() -> Self {
+        Self {
+            key: String::new(),
+            value: String::new(),
+        }
+    }
+}
+
+impl DiagnosticEntry {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            key: r.read_string()?,
+            value: r.read_string()?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.key);
+        w.write_string(&self.value);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiagnosticIssue {
+    pub id: String,
+    pub severity: String,
+    pub category: String,
+    pub reason: Option<String>,
+    pub message: String,
+    pub userMessage: Option<String>,
+    pub upstreamCode: Option<String>,
+    pub recoveryAction: Option<String>,
+    pub affectedCapabilities: Vec<String>,
+}
+
+impl Default for DiagnosticIssue {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            severity: String::new(),
+            category: String::new(),
+            reason: None,
+            message: String::new(),
+            userMessage: None,
+            upstreamCode: None,
+            recoveryAction: None,
+            affectedCapabilities: Vec::new(),
+        }
+    }
+}
+
+impl DiagnosticIssue {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            id: r.read_string()?,
+            severity: r.read_string()?,
+            category: r.read_string()?,
+            reason: r.read_optional(|r| r.read_string())?,
+            message: r.read_string()?,
+            userMessage: r.read_optional(|r| r.read_string())?,
+            upstreamCode: r.read_optional(|r| r.read_string())?,
+            recoveryAction: r.read_optional(|r| r.read_string())?,
+            affectedCapabilities: r.read_list(|r| r.read_string())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.id);
+        w.write_string(&self.severity);
+        w.write_string(&self.category);
+        w.write_optional(&self.reason, |w, v| { w.write_string(v); });
+        w.write_string(&self.message);
+        w.write_optional(&self.userMessage, |w, v| { w.write_string(v); });
+        w.write_optional(&self.upstreamCode, |w, v| { w.write_string(v); });
+        w.write_optional(&self.recoveryAction, |w, v| { w.write_string(v); });
+        w.write_list(&self.affectedCapabilities, |w, v| { w.write_string(v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiagnoseRequest {
+    pub probeUpstream: bool,
+}
+
+impl Default for DiagnoseRequest {
+    fn default() -> Self {
+        Self {
+            probeUpstream: false,
+        }
+    }
+}
+
+impl DiagnoseRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            probeUpstream: r.read_bool()?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_bool(*&self.probeUpstream);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProviderDiagnostics {
+    pub status: String,
+    pub summary: Option<String>,
+    pub issues: Vec<DiagnosticIssue>,
+    pub metadata: Vec<DiagnosticEntry>,
+}
+
+impl Default for ProviderDiagnostics {
+    fn default() -> Self {
+        Self {
+            status: String::new(),
+            summary: None,
+            issues: Vec::new(),
+            metadata: Vec::new(),
+        }
+    }
+}
+
+impl ProviderDiagnostics {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            status: r.read_string()?,
+            summary: r.read_optional(|r| r.read_string())?,
+            issues: r.read_list(|r| DiagnosticIssue::read(r))?,
+            metadata: r.read_list(|r| DiagnosticEntry::read(r))?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.status);
+        w.write_optional(&self.summary, |w, v| { w.write_string(v); });
+        w.write_list(&self.issues, |w, v| { v.write(w); });
+        w.write_list(&self.metadata, |w, v| { v.write(w); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TrackOutcome {
     pub id: String,
     pub track: Option<Track>,
@@ -785,12 +990,14 @@ impl PagedIdRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecommendationsRequest {
     pub limit: i32,
+    pub mode: String,
 }
 
 impl Default for RecommendationsRequest {
     fn default() -> Self {
         Self {
-            limit: 0,
+            limit: 30,
+            mode: "daily".to_string(),
         }
     }
 }
@@ -799,10 +1006,45 @@ impl RecommendationsRequest {
     pub fn read(r: &mut WireReader) -> Result<Self, String> {
         Ok(Self {
             limit: r.read_int()?,
+            mode: r.read_string()?,
         })
     }
 
     pub fn write(&self, w: &mut WireWriter) {
+        w.write_int(*&self.limit);
+        w.write_string(&self.mode);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FmModeRequest {
+    pub mode: String,
+    pub subMode: String,
+    pub limit: i32,
+}
+
+impl Default for FmModeRequest {
+    fn default() -> Self {
+        Self {
+            mode: "DEFAULT".to_string(),
+            subMode: "".to_string(),
+            limit: 3,
+        }
+    }
+}
+
+impl FmModeRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            mode: r.read_string()?,
+            subMode: r.read_string()?,
+            limit: r.read_int()?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.mode);
+        w.write_string(&self.subMode);
         w.write_int(*&self.limit);
     }
 }
@@ -1856,6 +2098,8 @@ pub struct AccountSession {
     pub userId: Option<String>,
     pub nickname: Option<String>,
     pub avatarUrl: Option<String>,
+    pub accountType: Option<String>,
+    pub expiresAtEpochMs: Option<i64>,
 }
 
 impl Default for AccountSession {
@@ -1865,6 +2109,8 @@ impl Default for AccountSession {
             userId: None,
             nickname: None,
             avatarUrl: None,
+            accountType: None,
+            expiresAtEpochMs: None,
         }
     }
 }
@@ -1876,6 +2122,8 @@ impl AccountSession {
             userId: r.read_optional(|r| r.read_string())?,
             nickname: r.read_optional(|r| r.read_string())?,
             avatarUrl: r.read_optional(|r| r.read_string())?,
+            accountType: r.read_optional(|r| r.read_string())?,
+            expiresAtEpochMs: r.read_optional(|r| r.read_long())?,
         })
     }
 
@@ -1884,6 +2132,8 @@ impl AccountSession {
         w.write_optional(&self.userId, |w, v| { w.write_string(v); });
         w.write_optional(&self.nickname, |w, v| { w.write_string(v); });
         w.write_optional(&self.avatarUrl, |w, v| { w.write_string(v); });
+        w.write_optional(&self.accountType, |w, v| { w.write_string(v); });
+        w.write_optional(&self.expiresAtEpochMs, |w, v| { w.write_long(*v); });
     }
 }
 
@@ -4146,6 +4396,64 @@ impl EventPageRequest {
     pub fn write(&self, w: &mut WireWriter) {
         w.write_int(*&self.limit);
         w.write_optional(&self.cursor, |w, v| { w.write_string(v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EventSearchRequest {
+    pub keyword: String,
+    pub limit: i32,
+    pub cursor: Option<String>,
+}
+
+impl Default for EventSearchRequest {
+    fn default() -> Self {
+        Self {
+            keyword: String::new(),
+            limit: 30,
+            cursor: None,
+        }
+    }
+}
+
+impl EventSearchRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            keyword: r.read_string()?,
+            limit: r.read_int()?,
+            cursor: r.read_optional(|r| r.read_string())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.keyword);
+        w.write_int(*&self.limit);
+        w.write_optional(&self.cursor, |w, v| { w.write_string(v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PublishEventRequest {
+    pub text: String,
+}
+
+impl Default for PublishEventRequest {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+        }
+    }
+}
+
+impl PublishEventRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            text: r.read_string()?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.text);
     }
 }
 

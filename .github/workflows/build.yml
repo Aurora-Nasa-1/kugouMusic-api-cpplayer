@@ -1,6 +1,6 @@
 name: Build & Release
 
-# 构建 CPPlayer 酷狗音源模块（Standard v3 JNI），并自动发版。
+# 构建 CPPlayer 酷狗原生音源模块（KMP SDK v1），并上传 Release。
 #
 # 触发方式：
 #   · push tag `v*`      → 构建全部平台 + 发布 GitHub Release（附全部 zip）
@@ -12,6 +12,8 @@ name: Build & Release
 #   kugou-music-rs-windows-aarch64.zip
 #   kugou-music-rs-linux-x86_64.zip
 #   kugou-music-rs-linux-aarch64.zip
+#   kugou-music-rs-macos-x86_64.zip
+#   kugou-music-rs-macos-aarch64.zip
 #
 # 注意：**不要**把这些库合成一个"全平台 zip"。宿主的 manifest 只有一个
 # `entryPoint` 文件名，`.so` 与 `.dll` 没法共用一个名字；Android 多 ABI 能合成
@@ -25,7 +27,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # 同一个 ref 串行；tag 上的构建不允许被后来的 push 取消。
 concurrency:
@@ -52,7 +54,13 @@ jobs:
       # version 与 Cargo.toml 一致。宿主解析失败时只会显示"模块导入失败"，
       # 把问题挡在这里比让用户猜便宜得多。
       - name: Validate module manifest
-        run: python scripts/package_module.py --validate-only
+        shell: bash
+        run: |
+          args=()
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            args+=(--expected-version "${GITHUB_REF_NAME#v}")
+          fi
+          python scripts/package_module.py --validate-only "${args[@]}"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -215,6 +223,41 @@ jobs:
           path: target/kugou-music-rs-linux-${{ matrix.arch }}.zip
           if-no-files-found: error
 
+  macos:
+    name: macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-apple-darwin, arch: x86_64, runner: macos-15-intel }
+          - { target: aarch64-apple-darwin, arch: aarch64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.target }}
+      - name: Build and verify native exports
+        run: |
+          cargo build --locked --release --lib --features jni --target ${{ matrix.target }}
+          lib=target/${{ matrix.target }}/release/libkugou_music_rs.dylib
+          lipo -verify_arch "${{ matrix.arch == 'aarch64' && 'arm64' || 'x86_64' }}" "$lib"
+          python -c 'import ctypes, sys; lib = ctypes.CDLL(sys.argv[1]); assert lib.cpp_abi_version() == 1; getattr(lib, "Java_cp_player_sdk_jni_NativeSession_invokeNative")' "$lib"
+          python scripts/package_module.py --platform macos \
+            --lib ${{ matrix.arch }}="$lib" \
+            --out target/kugou-music-rs-macos-${{ matrix.arch }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kugou-music-rs-macos-${{ matrix.arch }}
+          path: target/kugou-music-rs-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+
   # JNI 冒烟测试：用与宿主完全一致的包名/类名/方法签名加载 .so，跑真实接口。
   # 会访问酷狗上游，CI 网络/地域可能不通，所以**不阻塞发布**（仅作信息参考）。
   smoke:
@@ -237,8 +280,10 @@ jobs:
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [verify, android, windows, linux]
+    needs: [verify, android, windows, linux, macos]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4

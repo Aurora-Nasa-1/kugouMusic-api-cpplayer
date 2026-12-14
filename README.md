@@ -8,7 +8,7 @@ CPPlayer-KMP 的酷狗音乐音源模块。Rust 写成的 `cdylib`，以 **`kmp-
 
 ## 直接安装（推荐）
 
-去 [Releases](https://github.com/Aurora-Nasa-1/kugouMusic-api-cpplayer/releases) 下载与宿主平台对应的 zip，在 CPPlayer「音源管理 → 导入模块」里选中即可，不需要自己编译。
+支持 KMP v2 插件目录的客户端可在插件仓库安装酷狗，也可去 [Releases](https://github.com/Aurora-Nasa-1/kugouMusic-api-cpplayer/releases) 下载对应的 zip 并导入。从 0.4.2 起，宿主必须支持 `AccountSession` 的会员字段；CPPlayer 1.16.0 及更早的客户端请继续使用 0.4.1。
 
 | 宿主平台 | 下载 |
 | :--- | :--- |
@@ -17,6 +17,8 @@ CPPlayer-KMP 的酷狗音乐音源模块。Rust 写成的 `cdylib`，以 **`kmp-
 | Windows on ARM | `kugou-music-rs-windows-aarch64.zip` |
 | Linux x64 | `kugou-music-rs-linux-x86_64.zip` |
 | Linux arm64 | `kugou-music-rs-linux-aarch64.zip` |
+| macOS Intel | `kugou-music-rs-macos-x86_64.zip` |
+| macOS Apple Silicon | `kugou-music-rs-macos-aarch64.zip` |
 
 每个 zip 旁边有 `SHA256SUMS.txt` 可校验下载完整性。
 
@@ -27,6 +29,8 @@ CPPlayer-KMP 的酷狗音乐音源模块。Rust 写成的 `cdylib`，以 **`kmp-
 ## 宿主接口
 
 新宿主通过 `NativeSession` 的类型化 Wire 协议调用，能力列表以 `manifest.json` 的 `capabilities` 和运行期 `capabilities()` 为准。下表的扁平 JSON 路由是 **内部兼容/调试层**（`standard_api`），供旧 HTTP 入口和排障使用，不再是模块契约：
+
+账号页通过 `getCurrentAccount` 读取 `accountType` 和 `expiresAtEpochMs`。插件先验证酷狗登录态，再查询联合 VIP；会员未知、无有效期或会员接口失败时，相关字段留空，已验证的账号仍可显示。
 
 | 路由 | 说明 | 关键返回字段（`data`） |
 | :--- | :--- | :--- |
@@ -165,7 +169,7 @@ dumpbin /EXPORTS target/release/kugou_music_rs.dll | Select-String "cpp_|NativeS
 cargo build --release --lib          # jni 已是默认 feature
 ```
 
-产物：Windows `target/release/kugou_music_rs.dll`，Linux/Android `libkugou_music_rs.so`。
+产物：Windows `target/release/kugou_music_rs.dll`，Linux/Android `libkugou_music_rs.so`，macOS `libkugou_music_rs.dylib`。
 
 打成可安装的模块包：
 
@@ -234,16 +238,22 @@ Windows 可使用 `python tools/standard-api-audit.py <DLL绝对路径>` 只读�
 
 ---
 
-## CI
+## 一键发版
 
 `.github/workflows/build.yml`：
 
 - push 任意分支 / PR / 手动触发 → 构建全部平台，产物上传为 workflow artifact
-- push tag `v*` → 先跑清单校验与单测，再构建 Android 3 ABI、Windows x64+arm64、Linux x64+arm64，合并发 Release
+- push tag `v*` → 校验版本和单测，构建 Android 三种 ABI，以及 Windows、Linux、macOS 的 x64/arm64，上传七个 ZIP 和 `SHA256SUMS.txt`
 
-```bash
-git tag v0.1.0 && git push origin v0.1.0
+提交源码和版本号后，在酷狗仓库根目录执行：
+
+```powershell
+pwsh -File scripts/release-kmp.ps1
 ```
+
+需要 PowerShell 7、Git、Node.js、已登录的 `gh`，以及两个 GitHub 仓库的写权限。脚本默认从相邻的 `CPPlayer-KMP` 工作区读取官方发布器，可用 `-KmpRoot` 指定路径。
+
+脚本会推送当前提交的版本标签，等待 GitHub Actions 上传 Release，下载并校验七个 ZIP，再把九个安装目标写入 `CPPlayer-Plugins-KMP/main/v2/index.json` 并推送。旧版 `index.json` 保留兼容版本。可以用 `-DryRun` 预览；CI 成功但目录更新中断时，在同一提交重跑即可复用已经上传的 Release。
 
 ---
 

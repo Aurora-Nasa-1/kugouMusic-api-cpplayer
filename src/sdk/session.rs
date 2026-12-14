@@ -1036,7 +1036,7 @@ impl KugouSession {
             }
 
             OP_GETHOTARTISTS => {
-                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20 });
+                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20, mode: "daily".to_string() });
                 let params = json!({ "limit": req.limit, "cookie": cookie });
                 let res = standard_api::handle_api("top_artists", &params);
                 if let Some((category, message)) = Self::standard_failure(&res) {
@@ -1047,7 +1047,7 @@ impl KugouSession {
             }
 
             OP_GETRECOMMENDEDSONGS => {
-                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20 });
+                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20, mode: "daily".to_string() });
                 let params = json!({ "limit": req.limit, "cookie": cookie });
                 let res = standard_api::handle_api("recommend/songs", &params);
                 if let Some((category, message)) = Self::standard_failure(&res) {
@@ -1058,7 +1058,7 @@ impl KugouSession {
             }
 
             OP_GETRECOMMENDEDPLAYLISTS | OP_GETPERSONALIZEDPLAYLISTS => {
-                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20 });
+                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20, mode: "daily".to_string() });
                 let params = json!({ "limit": req.limit, "cookie": cookie });
                 let res = standard_api::handle_api("personalized", &params);
                 if let Some((category, message)) = Self::standard_failure(&res) {
@@ -1090,7 +1090,7 @@ impl KugouSession {
             }
 
             OP_GETPERSONALIZEDNEWSONGS => {
-                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20 });
+                let req = RecommendationsRequest::read(&mut r).unwrap_or(RecommendationsRequest { limit: 20, mode: "daily".to_string() });
                 let limit = if req.limit > 0 { req.limit } else { 20 };
                 let params = json!({ "limit": limit, "cookie": cookie });
                 let res = standard_api::handle_api("personalized_newsong", &params);
@@ -1735,28 +1735,7 @@ impl KugouSession {
             }
 
             OP_GETCURRENTACCOUNT => {
-                let params = json!({ "cookie": cookie });
-                let res = standard_api::handle_api("login/status", &params);
-                let profile = res.pointer("/data/profile");
-                if let Some(prof) = profile {
-                    vip_checkin::maybe_auto_claim_daily_vip(&cookie, self.settings.as_deref());
-                    let uid = convert::first_string(prof, &["/userId", "/userid", "/id"]);
-                    let nickname = convert::first_string(prof, &["/nickname", "/username"]);
-                    let avatar = convert::first_string(prof, &["/avatarUrl", "/userpic"]).replace("{size}", "200");
-                    Self::success_bytes(&AccountSession {
-                        loggedIn: true,
-                        userId: if uid.is_empty() { None } else { Some(uid) },
-                        nickname: if nickname.is_empty() { None } else { Some(nickname) },
-                        avatarUrl: if avatar.is_empty() { None } else { Some(avatar) },
-                    })
-                } else {
-                    Self::success_bytes(&AccountSession {
-                        loggedIn: false,
-                        userId: None,
-                        nickname: None,
-                        avatarUrl: None,
-                    })
-                }
+                Self::finish_result(super::account::current(&cookie, self.settings.as_deref()))
             }
 
             OP_DAILYSIGNIN => Self::finish_result(
@@ -2283,6 +2262,7 @@ mod tests {
                 durationMs: 1000,
                 album: None,
                 coverUrl: None,
+                albumId: None,
             });
         }
         let raw_page = TrackPage {

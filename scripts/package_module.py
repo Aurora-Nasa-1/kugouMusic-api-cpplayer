@@ -166,6 +166,9 @@ def main() -> int:
     args = parser.parse_args()
 
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    crate = read_crate_version(root)
+    if args.expected_version and crate != args.expected_version:
+        die(f"版本漂移：期望 {args.expected_version}，但 Cargo.toml 的 version 是 {crate}。")
 
     if args.validate_only:
         base = load_base_manifest(root)
@@ -181,7 +184,6 @@ def main() -> int:
                 "packaging/manifest.json 的 contract 必须是 kmp-sdk-v1，"
                 f"收到 {base.get('contract')!r}"
             )
-        crate = read_crate_version(root)
         if base.get("version") != crate:
             die(f"版本漂移：manifest={base.get('version')} Cargo.toml={crate}")
         print(
@@ -194,11 +196,6 @@ def main() -> int:
         die("缺少 --platform（或用 --validate-only 只校验清单）")
 
     entries = parse_lib_args(args.lib)
-
-    if args.expected_version:
-        crate = read_crate_version(root)
-        if crate != args.expected_version:
-            die(f"版本漂移：期望 {args.expected_version}，但 Cargo.toml 的 version 是 {crate}。")
 
     lib_names = {os.path.basename(path) for _, path in entries}
     if len(lib_names) != 1:
@@ -253,7 +250,7 @@ def main() -> int:
             dst.write(src.read())
         print(f"  + {entry_point}  (根目录 entryPoint: {os.path.getsize(root_dest)} bytes)")
 
-    version = args.version or read_crate_version(root)
+    version = args.version or crate
 
     manifest = load_base_manifest(root)
     # 与产物强相关的字段由脚本决定；capabilities / minHostApiVersion
@@ -284,7 +281,7 @@ def main() -> int:
                 full = os.path.join(dirpath, name)
                 zf.write(full, os.path.relpath(full, staging))
 
-    print(f"\nOK -> {os.path.relpath(out_zip, root)}")
+    print(f"\nOK -> {os.path.abspath(out_zip)}")
     with zipfile.ZipFile(out_zip) as zf:
         for info in zf.infolist():
             print(f"    {info.filename}  ({info.file_size} bytes)")

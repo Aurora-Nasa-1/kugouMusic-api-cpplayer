@@ -2,6 +2,7 @@ pub mod protocol;
 pub mod wire;
 pub mod wire_models;
 pub mod convert;
+mod account;
 pub mod listen_together;
 pub mod session;
 pub mod vip_checkin;

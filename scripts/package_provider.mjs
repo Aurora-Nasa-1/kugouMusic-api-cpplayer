@@ -64,6 +64,9 @@ function main() {
     const libName = path.basename(opts.libPath);
     manifest.type = 'jni';
     manifest.contract = 'kmp-sdk-v1';
+    // 契约修订 2 起 Track 尾部追加 albumId，本包按 7 字段编码。
+    // 声明修订号后，低于该修订的宿主会明确拒绝，而不是解码出错位数据。
+    manifest.contractRevision = 2;
     manifest.entryPoint = libName;
     delete manifest.nativeFactoryClass;
     delete manifest.apiMap;

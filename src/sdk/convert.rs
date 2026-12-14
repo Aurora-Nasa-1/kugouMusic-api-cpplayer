@@ -164,6 +164,14 @@ pub fn to_track(val: &Value) -> Option<Track> {
         sanitize_http_url(&s)
     };
 
+    // 契约修订 2 追加的可选字段：专辑裸 ID，宿主用它跳专辑页。
+    // 酷狗的大多数字段里专辑挂在 "/album_id" 或嵌套 "/album/id" 下，
+    // 取不到就是 None（宿主回落为不可跳转），不影响播放。
+    let album_id = {
+        let s = first_string(val, &["/album_id", "/albumid", "/albumId", "/album/id"]);
+        sanitize_id(&s)
+    };
+
     Some(Track {
         id,
         title,
@@ -171,6 +179,7 @@ pub fn to_track(val: &Value) -> Option<Track> {
         durationMs: duration_ms,
         album,
         coverUrl: cover_url,
+        albumId: album_id,
     })
 }
 

@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const kmpRoot = resolve(root, "../CPPlayer-KMP");
-const schema = (await import(`file:///${kmpRoot.replace(/\\/g, "/")}/provider-contract/schema.mjs`)).default;
+const schema = (await import(pathToFileURL(resolve(kmpRoot, "provider-contract/schema.mjs")).href)).default;
 
 // 1. Generate Rust wire_models.rs
 const keywords = new Set(["type", "match", "move", "ref", "fn", "in", "for", "let", "mut", "loop", "where", "self", "super", "crate", "as"]);
@@ -177,7 +177,17 @@ for (const [name, fields] of Object.entries(schema.records)) {
 }
 
 mkdirSync(resolve(root, "src/sdk"), { recursive: true });
-writeFileSync(resolve(root, "src/sdk/wire_models.rs"), rustCode, "utf8");
+const modelsPath = resolve(root, "src/sdk/wire_models.rs");
+if (process.argv.includes("--account-session-only")) {
+  const accountSession = /(?<=#\[derive\(Debug, Clone, PartialEq\)\]\n)pub struct AccountSession \{[\s\S]*?(?=\n#\[derive)/;
+  const generated = rustCode.match(accountSession)?.[0];
+  const existing = readFileSync(modelsPath, "utf8");
+  if (!generated || !accountSession.test(existing)) throw new Error("AccountSession model not found");
+  writeFileSync(modelsPath, existing.replace(accountSession, () => generated), "utf8");
+  console.log("Updated AccountSession in src/sdk/wire_models.rs");
+  process.exit(0);
+}
+writeFileSync(modelsPath, rustCode, "utf8");
 console.log("Wrote src/sdk/wire_models.rs");
 
 // 2. Generate protocol.rs
