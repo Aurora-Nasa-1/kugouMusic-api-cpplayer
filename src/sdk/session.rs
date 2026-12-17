@@ -405,6 +405,9 @@ impl KugouSession {
                         "listenTogether.snapshot".into(),
                         "listenTogether.command".into(),
                         "listenTogether.queue".into(),
+                        "styles.tags".into(),
+                        "styles.tracks".into(),
+                        "tracks.tags".into(),
                     ],
                 };
                 Self::success_bytes(&caps)
@@ -2107,6 +2110,33 @@ impl KugouSession {
                 })
             }
 
+            OP_GETSTYLETAGS => match crate::sdk::styles::get_style_tags() {
+                Ok(page) => Self::success_bytes(&page),
+                Err((category, message)) => Self::failure_bytes(&category, &message),
+            },
+
+            OP_GETSTYLETRACKS => {
+                let req = match StyleTracksRequest::read(&mut r) {
+                    Ok(v) => v,
+                    Err(e) => return Self::failure_bytes("InvalidResponse", &e),
+                };
+                match crate::sdk::styles::get_style_tracks(&req) {
+                    Ok(page) => Self::success_bytes(&page),
+                    Err((category, message)) => Self::failure_bytes(&category, &message),
+                }
+            }
+
+            OP_GETTRACKTAGS => {
+                let req = match IdRequest::read(&mut r) {
+                    Ok(v) => v,
+                    Err(e) => return Self::failure_bytes("InvalidResponse", &e),
+                };
+                match crate::sdk::styles::get_track_tags(&req, &cookie) {
+                    Ok(tags) => Self::success_bytes(&tags),
+                    Err((category, message)) => Self::failure_bytes(&category, &message),
+                }
+            }
+
             _ => Self::failure_bytes("Unsupported", &format!("Operation {} is not supported by Kugou provider", operation)),
         }
     }
@@ -2161,7 +2191,10 @@ impl_wire_writable!(
     ListenRoom,
     ListenRoomCheck,
     ListenHeartbeat,
-    ListenSnapshot
+    ListenSnapshot,
+    StyleTagPage,
+    StyleTrackPage,
+    TrackTags
 );
 
 #[cfg(test)]
@@ -2196,6 +2229,9 @@ mod tests {
             "listenTogether.snapshot",
             "listenTogether.command",
             "listenTogether.queue",
+            "styles.tags",
+            "styles.tracks",
+            "tracks.tags",
         ];
 
         for cap in expected_caps {
@@ -2492,5 +2528,121 @@ mod tests {
         let bare_cookie = bare_token_session.cookie_value();
         assert_eq!(bare_cookie["token"], json!("bare_tok_xyz"));
         assert_eq!(bare_cookie["userid"], json!("2489811067"));
+    }
+
+    #[test]
+    fn test_style_ops_validate_requests_before_touching_upstream() {
+        let session = KugouSession::new("kugou".into(), None, None, None);
+
+        // 空 tagId：不发上游，直接 InvalidResponse。
+        let mut w = WireWriter::new();
+        StyleTracksRequest {
+            tagId: "  ".into(),
+            limit: 30,
+            cursor: None,
+        }
+        .write(&mut w);
+        let resp = session.dispatch(OP_GETSTYLETRACKS, &w.finish());
+        assert_eq!(resp[0], 1);
+        let mut r = WireReader::new(&resp[1..]);
+        let failure = Failure::read(&mut r).unwrap();
+        assert_eq!(failure.category, "InvalidResponse");
+
+        // 非法游标同样在拉目录前被拒绝。
+        let mut w = WireWriter::new();
+        StyleTracksRequest {
+            tagId: "S14".into(),
+            limit: 30,
+            cursor: Some("not-a-cursor".into()),
+        }
+        .write(&mut w);
+        let resp = session.dispatch(OP_GETSTYLETRACKS, &w.finish());
+        assert_eq!(resp[0], 1);
+        let mut r = WireReader::new(&resp[1..]);
+        let failure = Failure::read(&mut r).unwrap();
+        assert_eq!(failure.category, "InvalidResponse");
+
+        // 空曲目 id：直接 InvalidResponse。
+        let mut w = WireWriter::new();
+        IdRequest { id: "".into() }.write(&mut w);
+        let resp = session.dispatch(OP_GETTRACKTAGS, &w.finish());
+        assert_eq!(resp[0], 1);
+        let mut r = WireReader::new(&resp[1..]);
+        let failure = Failure::read(&mut r).unwrap();
+        assert_eq!(failure.category, "InvalidResponse");
+    }
+
+    #[test]
+    fn test_style_wire_models_round_trip() {
+        let page = StyleTagPage {
+            items: vec![
+                StyleTag {
+                    id: "group:style".into(),
+                    name: "风格".into(),
+                    englishName: Some("Style".into()),
+                    parentId: None,
+                    level: 1,
+                },
+                StyleTag {
+                    id: "S14".into(),
+                    name: "华语流行".into(),
+                    englishName: None,
+                    parentId: Some("group:style".into()),
+                    level: 2,
+                },
+            ],
+        };
+        let mut w = WireWriter::new();
+        page.write(&mut w);
+        let bytes = w.finish();
+        let mut r = WireReader::new(&bytes);
+        assert_eq!(StyleTagPage::read(&mut r).unwrap(), page);
+        assert!(r.finish().is_ok());
+
+        let tracks_page = StyleTrackPage {
+            items: vec![Track {
+                id: "b61da7c979e580ff3350d098e1727fbf".into(),
+                title: "过季短袖".into(),
+                artists: vec![Artist {
+                    id: None,
+                    name: "廖俊涛".into(),
+                }],
+                durationMs: 249_000,
+                album: Some("过季短袖".into()),
+                coverUrl: Some("https://imge.kugou.com/stdmusic/400/cover.jpg".into()),
+                albumId: Some("80667925".into()),
+            }],
+            total: Some(30),
+            hasMore: Some(true),
+            nextCursor: Some("o:10".into()),
+        };
+        let mut w = WireWriter::new();
+        tracks_page.write(&mut w);
+        let bytes = w.finish();
+        let mut r = WireReader::new(&bytes);
+        assert_eq!(StyleTrackPage::read(&mut r).unwrap(), tracks_page);
+        assert!(r.finish().is_ok());
+
+        let track_tags = TrackTags {
+            id: "b61da7c979e580ff3350d098e1727fbf".into(),
+            tags: vec![
+                TrackTag {
+                    name: "流行".into(),
+                    category: "style".into(),
+                    tagId: Some("882".into()),
+                },
+                TrackTag {
+                    name: "国语".into(),
+                    category: "language".into(),
+                    tagId: Some("L1".into()),
+                },
+            ],
+        };
+        let mut w = WireWriter::new();
+        track_tags.write(&mut w);
+        let bytes = w.finish();
+        let mut r = WireReader::new(&bytes);
+        assert_eq!(TrackTags::read(&mut r).unwrap(), track_tags);
+        assert!(r.finish().is_ok());
     }
 }

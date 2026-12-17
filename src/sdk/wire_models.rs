@@ -5990,3 +5990,201 @@ impl ResourceMessageRequest {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleTag {
+    pub id: String,
+    pub name: String,
+    pub englishName: Option<String>,
+    pub parentId: Option<String>,
+    pub level: i32,
+}
+
+impl Default for StyleTag {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            englishName: None,
+            parentId: None,
+            level: 0,
+        }
+    }
+}
+
+impl StyleTag {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            id: r.read_string()?,
+            name: r.read_string()?,
+            englishName: r.read_optional(|r| r.read_string())?,
+            parentId: r.read_optional(|r| r.read_string())?,
+            level: r.read_int()?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.id);
+        w.write_string(&self.name);
+        w.write_optional(&self.englishName, |w, v| { w.write_string(v); });
+        w.write_optional(&self.parentId, |w, v| { w.write_string(v); });
+        w.write_int(*&self.level);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleTagPage {
+    pub items: Vec<StyleTag>,
+}
+
+impl Default for StyleTagPage {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+        }
+    }
+}
+
+impl StyleTagPage {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            items: r.read_list(|r| StyleTag::read(r))?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_list(&self.items, |w, v| { v.write(w); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleTracksRequest {
+    pub tagId: String,
+    pub limit: i32,
+    pub cursor: Option<String>,
+}
+
+impl Default for StyleTracksRequest {
+    fn default() -> Self {
+        Self {
+            tagId: String::new(),
+            limit: 30,
+            cursor: None,
+        }
+    }
+}
+
+impl StyleTracksRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            tagId: r.read_string()?,
+            limit: r.read_int()?,
+            cursor: r.read_optional(|r| r.read_string())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.tagId);
+        w.write_int(*&self.limit);
+        w.write_optional(&self.cursor, |w, v| { w.write_string(v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StyleTrackPage {
+    pub items: Vec<Track>,
+    pub total: Option<i64>,
+    pub hasMore: Option<bool>,
+    pub nextCursor: Option<String>,
+}
+
+impl Default for StyleTrackPage {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            total: None,
+            hasMore: None,
+            nextCursor: None,
+        }
+    }
+}
+
+impl StyleTrackPage {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            items: r.read_list(|r| Track::read(r))?,
+            total: r.read_optional(|r| r.read_long())?,
+            hasMore: r.read_optional(|r| r.read_bool())?,
+            nextCursor: r.read_optional(|r| r.read_string())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_list(&self.items, |w, v| { v.write(w); });
+        w.write_optional(&self.total, |w, v| { w.write_long(*v); });
+        w.write_optional(&self.hasMore, |w, v| { w.write_bool(*v); });
+        w.write_optional(&self.nextCursor, |w, v| { w.write_string(v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackTag {
+    pub name: String,
+    pub category: String,
+    pub tagId: Option<String>,
+}
+
+impl Default for TrackTag {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            category: String::new(),
+            tagId: None,
+        }
+    }
+}
+
+impl TrackTag {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            name: r.read_string()?,
+            category: r.read_string()?,
+            tagId: r.read_optional(|r| r.read_string())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.name);
+        w.write_string(&self.category);
+        w.write_optional(&self.tagId, |w, v| { w.write_string(v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TrackTags {
+    pub id: String,
+    pub tags: Vec<TrackTag>,
+}
+
+impl Default for TrackTags {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            tags: Vec::new(),
+        }
+    }
+}
+
+impl TrackTags {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            id: r.read_string()?,
+            tags: r.read_list(|r| TrackTag::read(r))?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.id);
+        w.write_list(&self.tags, |w, v| { v.write(w); });
+    }
+}
+

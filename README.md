@@ -66,6 +66,22 @@ CPPlayer-KMP 的酷狗音乐音源模块。Rust 写成的 `cdylib`，以 **`kmp-
 
 ---
 
+## 曲风标签与曲目标签
+
+模块声明并实现三个标签能力，供宿主音乐库的曲风浏览与歌曲信息展示使用：
+
+| 能力 | 操作 | 说明 |
+| :--- | :--- | :--- |
+| `styles.tags` | `getStyleTags`（174） | 曲风标签目录，按「风格 / 语种 / 心情 / 场景」分组返回，子标签 id 形如 `S14`、`L1`、`M1`、`C1` |
+| `styles.tracks` | `getStyleTracks`（175） | 某个曲风标签下的曲目分页，`limit` 1..500，`cursor` 原样回传上一次的 `nextCursor` |
+| `tracks.tags` | `getTrackTags`（176） | 单曲的曲风 / 心情 / 语种标签；没有标签时返回空列表而不是失败 |
+
+目录与曲目来自上游 `/everydayrec.service/everyday_style_recommend`（android 签名，默认网关）：`data.tag_info` 是分组目录，`data.song_list` 是该标签下的曲目（上游最多给 30 首且不认分页参数，同一标签结果稳定，模块用 `o:<offset>` 游标对同一列表切片分页，缓存 60 秒保证翻页一致）。未知标签 id 会被上游静默回落到默认标签，所以模块先用目录校验：不存在的标签返回 `NotFound`，分组 id（如 `group:style`）解析到该组首个子标签。目录缓存 10 分钟。
+
+`getTrackTags` 优先复用浏览曲风列表时缓存的歌曲 `tags`（上游歌曲对象自带 `tag_id` / `parent_id` / `tag_name`，按顶层父标签归为 `style` / `mood` / `language`）；缓存未命中时退回歌曲详情 `/v1/audio/audio` 的 `language` 字段，映射到目录里的语种标签（如 `国语` → `L1`，目录不可用时用内置兜底表）。
+
+---
+
 ## Legacy JNI 接口
 
 以下旧入口仅为历史宿主保留，不是新模块的加载路径。新宿主使用 `NativeSession` 类型化协议：

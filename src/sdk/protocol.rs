@@ -176,3 +176,6 @@ pub const OP_EXCHANGELICENSE: i32 = 169;
 pub const OP_SEARCHEVENTS: i32 = 171;
 pub const OP_PUBLISHEVENT: i32 = 172;
 pub const OP_DIAGNOSE: i32 = 173;
+pub const OP_GETSTYLETAGS: i32 = 174;
+pub const OP_GETSTYLETRACKS: i32 = 175;
+pub const OP_GETTRACKTAGS: i32 = 176;

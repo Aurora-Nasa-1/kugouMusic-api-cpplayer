@@ -1,7 +1,7 @@
 {
   "id": "kugou",
   "name": "酷狗音乐",
-  "version": "0.4.3",
+  "version": "0.5.0",
   "type": "native",
   "contract": "kmp-sdk-v1",
   "contractRevision": 2,
@@ -75,7 +75,10 @@
     "listenTogether.heartbeat",
     "listenTogether.snapshot",
     "listenTogether.command",
-    "listenTogether.queue"
+    "listenTogether.queue",
+    "styles.tags",
+    "styles.tracks",
+    "tracks.tags"
   ],
   "settingsSchema": [
     {
