@@ -96,6 +96,17 @@ function main() {
         fs.copyFileSync(opts.libPath, path.join(abiDir, libName));
     }
 
+    // 3.5. Bundle local icon declared in manifest
+    if (typeof manifest.icon === 'string' && manifest.icon.trim() && !manifest.icon.trim().startsWith('https://')) {
+        const iconRel = manifest.icon.trim();
+        const iconSrc = path.resolve(rootDir, iconRel);
+        if (iconSrc.startsWith(rootDir + path.sep) && fs.existsSync(iconSrc)) {
+            const iconDest = path.resolve(stagingDir, iconRel);
+            fs.mkdirSync(path.dirname(iconDest), { recursive: true });
+            fs.copyFileSync(iconSrc, iconDest);
+        }
+    }
+
     // 4. Create ZIP
     const outDir = path.dirname(opts.outZip);
     fs.mkdirSync(outDir, { recursive: true });

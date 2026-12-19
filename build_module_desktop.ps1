@@ -125,6 +125,12 @@ if ($python) {
     New-Item -ItemType Directory -Path (Join-Path $stagingDir "lib\$Arch") -Force | Out-Null
     Copy-Item $dll -Destination (Join-Path $stagingDir "lib\$Arch\kugou_music_rs.dll")
     Copy-Item $dll -Destination (Join-Path $stagingDir "kugou_music_rs.dll")
+    $iconSrc = Join-Path $Root "assets\icon.svg"
+    if (Test-Path $iconSrc) {
+        $iconDestDir = Join-Path $stagingDir "assets"
+        New-Item -ItemType Directory -Path $iconDestDir -Force | Out-Null
+        Copy-Item $iconSrc -Destination (Join-Path $iconDestDir "icon.svg")
+    }
 
     $manifest = Get-Content (Join-Path $Root "packaging\manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $manifest.entryPoint = "kugou_music_rs.dll"

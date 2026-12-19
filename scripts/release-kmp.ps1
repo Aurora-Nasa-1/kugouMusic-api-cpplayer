@@ -1,8 +1,8 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 [CmdletBinding()]
 param(
     [string]$KmpRoot = (Join-Path $PSScriptRoot '../../CPPlayer-KMP'),
-    [string]$Changelog = '适配 KMP v2 插件仓库和 macOS；账号页支持显示酷狗 VIP 类型与到期时间。',
+    [string]$Changelog = '新增矢量 SVG 插件图标（assets/icon.svg），支持宿主背景动态取色（var(--cp-primary) / var(--cp-on-primary)）。',
     [string]$AssetsDirectory,
     [switch]$DryRun
 )
@@ -110,9 +110,10 @@ foreach ($file in ($targets.File | Sort-Object -Unique)) {
 }
 
 # Older clients read the v1 index and cannot decode the new AccountSession response.
+$iconUrl = "https://raw.githubusercontent.com/$providerRepo/master/assets/icon.svg"
 $arguments = @($publisher, '--plugin', $source, '--catalog', $catalog, '--version', $version,
     '--changelog', $Changelog, '--release-repo', $providerRepo, '--tag', $tag,
-    '--publisher', 'aurora-nasa-1', '--skip-v1', '--include-sha256')
+    '--publisher', 'aurora-nasa-1', '--icon', $iconUrl, '--skip-v1', '--include-sha256')
 foreach ($target in $targets) {
     $zip = Join-Path $AssetsDirectory "kugou-music-rs-$($target.File).zip"
     $arguments += @('--artifact', "$($target.Platform),$($target.Arch),native,$zip")

@@ -186,9 +186,23 @@ def main() -> int:
             )
         if base.get("version") != crate:
             die(f"版本漂移：manifest={base.get('version')} Cargo.toml={crate}")
+        icon_rel = (base.get("icon") or "").strip()
+        if icon_rel and not icon_rel.startswith("https://"):
+            icon_src = os.path.normpath(os.path.join(root, icon_rel))
+            if os.path.commonpath([root, icon_src]) != root or not os.path.isfile(icon_src):
+                die(f"packaging/manifest.json 声明的图标不存在或越界: {icon_rel}")
+            icon_bytes = open(icon_src, "rb").read()
+            if icon_rel.lower().endswith(".svg"):
+                if len(icon_bytes) > 256 * 1024:
+                    die(f"SVG 图标超过 256 KiB 上限: {icon_rel} ({len(icon_bytes)} bytes)")
+                svg_text = icon_bytes.decode("utf-8")
+                if "viewbox" not in svg_text.lower():
+                    die(f"SVG 图标缺少 viewBox: {icon_rel}")
+            elif len(icon_bytes) > 2 * 1024 * 1024:
+                die(f"图标超过 2 MiB 上限: {icon_rel} ({len(icon_bytes)} bytes)")
         print(
             f"OK packaging/manifest.json  id={base['id']} version={base['version']} "
-            f"contract={base.get('contract')} minHostApiVersion={base.get('minHostApiVersion')}"
+            f"contract={base.get('contract')} icon={icon_rel or None} minHostApiVersion={base.get('minHostApiVersion')}"
         )
         return 0
 
@@ -253,6 +267,26 @@ def main() -> int:
     version = args.version or crate
 
     manifest = load_base_manifest(root)
+    icon_rel = (manifest.get("icon") or "").strip()
+    if icon_rel and not icon_rel.startswith("https://"):
+        icon_src = os.path.normpath(os.path.join(root, icon_rel))
+        if os.path.commonpath([root, icon_src]) != root or not os.path.isfile(icon_src):
+            die(f"找不到插件图标或路径越界: {icon_rel}")
+        icon_bytes = open(icon_src, "rb").read()
+        if icon_rel.lower().endswith(".svg"):
+            if len(icon_bytes) > 256 * 1024:
+                die(f"SVG 图标超过 256 KiB 上限: {icon_rel} ({len(icon_bytes)} bytes)")
+            svg_text = icon_bytes.decode("utf-8")
+            if "viewbox" not in svg_text.lower():
+                die(f"SVG 图标缺少 viewBox: {icon_rel}")
+        elif len(icon_bytes) > 2 * 1024 * 1024:
+            die(f"图标超过 2 MiB 上限: {icon_rel} ({len(icon_bytes)} bytes)")
+        icon_dest = os.path.normpath(os.path.join(staging, icon_rel))
+        os.makedirs(os.path.dirname(icon_dest), exist_ok=True)
+        with open(icon_dest, "wb") as dst:
+            dst.write(icon_bytes)
+        print(f"  + {icon_rel}  ({len(icon_bytes)} bytes)")
+
     # 与产物强相关的字段由脚本决定；capabilities / minHostApiVersion
     # 等一律沿用 packaging/manifest.json，避免两处维护、悄悄漂移。
     manifest["id"] = args.module_id or manifest.get("id") or DEFAULT_ID

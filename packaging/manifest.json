@@ -1,10 +1,11 @@
 {
   "id": "kugou",
   "name": "酷狗音乐",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "native",
   "contract": "kmp-sdk-v1",
   "contractRevision": 2,
+  "icon": "assets/icon.svg",
   "entryPoint": "kugou_music_rs.dll",
   "supportedAbis": [
     "x86_64",
