@@ -40,6 +40,7 @@ pub struct Track {
     pub album: Option<String>,
     pub coverUrl: Option<String>,
     pub albumId: Option<String>,
+    pub mvId: Option<i64>,
 }
 
 impl Default for Track {
@@ -52,6 +53,7 @@ impl Default for Track {
             album: None,
             coverUrl: None,
             albumId: None,
+            mvId: None,
         }
     }
 }
@@ -66,6 +68,7 @@ impl Track {
             album: r.read_optional(|r| r.read_string())?,
             coverUrl: r.read_optional(|r| r.read_string())?,
             albumId: r.read_optional(|r| r.read_string())?,
+            mvId: r.read_optional(|r| r.read_long())?,
         })
     }
 
@@ -77,6 +80,7 @@ impl Track {
         w.write_optional(&self.album, |w, v| { w.write_string(v); });
         w.write_optional(&self.coverUrl, |w, v| { w.write_string(v); });
         w.write_optional(&self.albumId, |w, v| { w.write_string(v); });
+        w.write_optional(&self.mvId, |w, v| { w.write_long(*v); });
     }
 }
 
@@ -6185,6 +6189,212 @@ impl TrackTags {
     pub fn write(&self, w: &mut WireWriter) {
         w.write_string(&self.id);
         w.write_list(&self.tags, |w, v| { v.write(w); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DislikeFeedbackRequest {
+    pub id: String,
+    pub scene: String,
+    pub playedSeconds: Option<i32>,
+}
+
+impl Default for DislikeFeedbackRequest {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            scene: "general".to_string(),
+            playedSeconds: None,
+        }
+    }
+}
+
+impl DislikeFeedbackRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            id: r.read_string()?,
+            scene: r.read_string()?,
+            playedSeconds: r.read_optional(|r| r.read_int())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.id);
+        w.write_string(&self.scene);
+        w.write_optional(&self.playedSeconds, |w, v| { w.write_int(*v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DislikeFeedbackResult {
+    pub success: bool,
+    pub id: Option<String>,
+    pub replacementTracks: Vec<Track>,
+}
+
+impl Default for DislikeFeedbackResult {
+    fn default() -> Self {
+        Self {
+            success: false,
+            id: None,
+            replacementTracks: Vec::new(),
+        }
+    }
+}
+
+impl DislikeFeedbackResult {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            success: r.read_bool()?,
+            id: r.read_optional(|r| r.read_string())?,
+            replacementTracks: r.read_list(|r| Track::read(r))?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_bool(*&self.success);
+        w.write_optional(&self.id, |w, v| { w.write_string(v); });
+        w.write_list(&self.replacementTracks, |w, v| { v.write(w); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayStateRequest {
+    pub id: String,
+    pub progressSeconds: i32,
+    pub playMode: String,
+    pub sessionId: Option<String>,
+    pub r#type: String,
+}
+
+impl Default for PlayStateRequest {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            progressSeconds: 0,
+            playMode: "list_loop".to_string(),
+            sessionId: None,
+            r#type: "song".to_string(),
+        }
+    }
+}
+
+impl PlayStateRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            id: r.read_string()?,
+            progressSeconds: r.read_int()?,
+            playMode: r.read_string()?,
+            sessionId: r.read_optional(|r| r.read_string())?,
+            r#type: r.read_string()?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.id);
+        w.write_int(*&self.progressSeconds);
+        w.write_string(&self.playMode);
+        w.write_optional(&self.sessionId, |w, v| { w.write_string(v); });
+        w.write_string(&self.r#type);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListeningStatsRequest {
+    pub range: String,
+}
+
+impl Default for ListeningStatsRequest {
+    fn default() -> Self {
+        Self {
+            range: "month".to_string(),
+        }
+    }
+}
+
+impl ListeningStatsRequest {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            range: r.read_string()?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.range);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RankedTrack {
+    pub track: Track,
+    pub playCount: i64,
+    pub score: Option<i32>,
+}
+
+impl Default for RankedTrack {
+    fn default() -> Self {
+        Self {
+            track: Track::default(),
+            playCount: 0,
+            score: None,
+        }
+    }
+}
+
+impl RankedTrack {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            track: Track::read(r)?,
+            playCount: r.read_long()?,
+            score: r.read_optional(|r| r.read_int())?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        self.track.write(w);
+        w.write_long(*&self.playCount);
+        w.write_optional(&self.score, |w, v| { w.write_int(*v); });
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListeningStats {
+    pub range: String,
+    pub totalPlayCount: Option<i64>,
+    pub totalDurationMs: Option<i64>,
+    pub todayPlayCount: Option<i32>,
+    pub rankTracks: Vec<RankedTrack>,
+}
+
+impl Default for ListeningStats {
+    fn default() -> Self {
+        Self {
+            range: String::new(),
+            totalPlayCount: None,
+            totalDurationMs: None,
+            todayPlayCount: None,
+            rankTracks: Vec::new(),
+        }
+    }
+}
+
+impl ListeningStats {
+    pub fn read(r: &mut WireReader) -> Result<Self, String> {
+        Ok(Self {
+            range: r.read_string()?,
+            totalPlayCount: r.read_optional(|r| r.read_long())?,
+            totalDurationMs: r.read_optional(|r| r.read_long())?,
+            todayPlayCount: r.read_optional(|r| r.read_int())?,
+            rankTracks: r.read_list(|r| RankedTrack::read(r))?,
+        })
+    }
+
+    pub fn write(&self, w: &mut WireWriter) {
+        w.write_string(&self.range);
+        w.write_optional(&self.totalPlayCount, |w, v| { w.write_long(*v); });
+        w.write_optional(&self.totalDurationMs, |w, v| { w.write_long(*v); });
+        w.write_optional(&self.todayPlayCount, |w, v| { w.write_int(*v); });
+        w.write_list(&self.rankTracks, |w, v| { v.write(w); });
     }
 }
 

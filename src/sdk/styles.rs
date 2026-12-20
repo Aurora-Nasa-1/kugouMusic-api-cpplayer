@@ -231,6 +231,7 @@ pub fn style_song_to_track(song: &Value) -> Option<Track> {
         "album": convert::first_string(song, &["/album_name", "/AlbumName", "/albumname"]),
         "coverUrl": upgrade_kugou_cover(&raw_cover),
         "albumId": convert::first_string(song, &["/album_id", "/albumid", "/albumId"]),
+        "mvId": convert::first_i64(song, &["/mv_id", "/mvid", "/video_id", "/MvId", "/videoId"]),
     });
     convert::to_track(&normalized)
 }

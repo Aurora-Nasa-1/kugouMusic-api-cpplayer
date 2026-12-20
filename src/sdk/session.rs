@@ -408,6 +408,9 @@ impl KugouSession {
                         "styles.tags".into(),
                         "styles.tracks".into(),
                         "tracks.tags".into(),
+                        "mvs.get".into(),
+                        "mvs.resolve".into(),
+                        "artists.mvs".into(),
                     ],
                 };
                 Self::success_bytes(&caps)
@@ -2137,6 +2140,30 @@ impl KugouSession {
                 }
             }
 
+            OP_GETMV => {
+                let req = match IdRequest::read(&mut r) {
+                    Ok(v) => v,
+                    Err(e) => return Self::failure_bytes("InvalidResponse", &e),
+                };
+                Self::finish_result(crate::sdk::mv::get_mv(&req, &cookie))
+            }
+
+            OP_RESOLVEMV => {
+                let req = match VideoResolveRequest::read(&mut r) {
+                    Ok(v) => v,
+                    Err(e) => return Self::failure_bytes("InvalidResponse", &e),
+                };
+                Self::finish_result(crate::sdk::mv::resolve_mv(&req, &cookie))
+            }
+
+            OP_GETARTISTMVS => {
+                let req = match PagedIdRequest::read(&mut r) {
+                    Ok(v) => v,
+                    Err(e) => return Self::failure_bytes("InvalidResponse", &e),
+                };
+                Self::finish_result(crate::sdk::mv::get_artist_mvs(&req, &cookie))
+            }
+
             _ => Self::failure_bytes("Unsupported", &format!("Operation {} is not supported by Kugou provider", operation)),
         }
     }
@@ -2194,7 +2221,9 @@ impl_wire_writable!(
     ListenSnapshot,
     StyleTagPage,
     StyleTrackPage,
-    TrackTags
+    TrackTags,
+    VideoItem,
+    VideoPage
 );
 
 #[cfg(test)]
@@ -2232,6 +2261,9 @@ mod tests {
             "styles.tags",
             "styles.tracks",
             "tracks.tags",
+            "mvs.get",
+            "mvs.resolve",
+            "artists.mvs",
         ];
 
         for cap in expected_caps {
@@ -2299,6 +2331,7 @@ mod tests {
                 album: None,
                 coverUrl: None,
                 albumId: None,
+                mvId: None,
             });
         }
         let raw_page = TrackPage {
@@ -2611,6 +2644,7 @@ mod tests {
                 album: Some("过季短袖".into()),
                 coverUrl: Some("https://imge.kugou.com/stdmusic/400/cover.jpg".into()),
                 albumId: Some("80667925".into()),
+                mvId: None,
             }],
             total: Some(30),
             hasMore: Some(true),

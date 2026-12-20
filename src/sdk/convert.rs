@@ -172,6 +172,13 @@ pub fn to_track(val: &Value) -> Option<Track> {
         sanitize_id(&s)
     };
 
+    // 契约修订 4 追加的可选字段：关联 MV ID，宿主用于 MV 入口与详情展示。
+    let mv_id = explicit_i64(
+        val,
+        &["/mvId", "/mv_id", "/mvid", "/video_id", "/MvId", "/videoId"],
+    )
+    .filter(|&v| v > 0);
+
     Some(Track {
         id,
         title,
@@ -180,6 +187,7 @@ pub fn to_track(val: &Value) -> Option<Track> {
         album,
         coverUrl: cover_url,
         albumId: album_id,
+        mvId: mv_id,
     })
 }
 

@@ -4,6 +4,7 @@ pub mod wire_models;
 pub mod convert;
 mod account;
 pub mod listen_together;
+pub mod mv;
 pub mod session;
 pub mod styles;
 pub mod vip_checkin;
