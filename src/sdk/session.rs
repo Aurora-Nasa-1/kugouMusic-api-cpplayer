@@ -1829,6 +1829,79 @@ impl KugouSession {
                             message: if message.is_empty() { None } else { Some(message) },
                         })
                     }
+                    "qr.scan" | "qr_scan" => {
+                        match resolve_kugou_qr_authorize_target(&req) {
+                            Some((confirm_url, key)) => Self::success_bytes(&AuthActionResult {
+                                success: true,
+                                code: Some(200),
+                                status: Some(200),
+                                key,
+                                url: Some(confirm_url.clone()),
+                                imageBase64: None,
+                                cookie: None,
+                                verifyUrl: Some(confirm_url),
+                                challenge: true,
+                                message: Some(
+                                    "请在受控网页中确认授权酷狗登录二维码".to_string(),
+                                ),
+                            }),
+                            None => Self::success_bytes(&AuthActionResult {
+                                success: false,
+                                code: Some(400),
+                                status: Some(400),
+                                key: req.key,
+                                url: None,
+                                imageBase64: None,
+                                cookie: None,
+                                verifyUrl: None,
+                                challenge: false,
+                                message: Some("不是受信任的酷狗登录二维码链接".to_string()),
+                            }),
+                        }
+                    }
+                    "qr.confirm" | "qr_confirm" => {
+                        match resolve_kugou_qr_authorize_target(&req) {
+                            Some((confirm_url, key)) => Self::success_bytes(&AuthActionResult {
+                                success: false,
+                                code: Some(200),
+                                status: Some(200),
+                                key,
+                                url: Some(confirm_url.clone()),
+                                imageBase64: None,
+                                cookie: None,
+                                verifyUrl: Some(confirm_url),
+                                challenge: true,
+                                message: Some(
+                                    "酷狗暂无直连扫码确认接口，请在受控网页中完成授权"
+                                        .to_string(),
+                                ),
+                            }),
+                            None => Self::success_bytes(&AuthActionResult {
+                                success: false,
+                                code: Some(400),
+                                status: Some(400),
+                                key: req.key,
+                                url: None,
+                                imageBase64: None,
+                                cookie: None,
+                                verifyUrl: None,
+                                challenge: false,
+                                message: Some("不是受信任的酷狗登录二维码链接".to_string()),
+                            }),
+                        }
+                    }
+                    "qr.cancel" | "qr_cancel" => Self::success_bytes(&AuthActionResult {
+                        success: true,
+                        code: Some(200),
+                        status: Some(200),
+                        key: req.key,
+                        url: None,
+                        imageBase64: None,
+                        cookie: None,
+                        verifyUrl: None,
+                        challenge: false,
+                        message: Some("已取消待授权会话".to_string()),
+                    }),
                     "login.phone" | "login_phone" | "phone" | "login.email" | "login_email"
                     | "email" => {
                         let phone = req.phone.clone().unwrap_or_default();
@@ -2225,6 +2298,84 @@ impl_wire_writable!(
     VideoItem,
     VideoPage
 );
+
+fn is_safe_qr_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 256
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn validate_kugou_qr_url(raw: &str) -> Option<(String, Option<String>)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return None;
+    }
+    let rest = trimmed.strip_prefix("https://")?;
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.contains('@') {
+        return None;
+    }
+    let host_ok = authority.eq_ignore_ascii_case("h5.kugou.com")
+        || authority.eq_ignore_ascii_case("h5.kugou.com:443");
+    if !host_ok {
+        return None;
+    }
+    let after_auth = &rest[authority_end..];
+    if after_auth.contains('\\') {
+        return None;
+    }
+    let path_end = after_auth.find(['?', '#']).unwrap_or(after_auth.len());
+    let path = &after_auth[..path_end];
+    if !path.starts_with("/apps/loginQRCode/") || path.split('/').any(|seg| seg == "..") {
+        return None;
+    }
+    let query_part = after_auth[path_end..]
+        .strip_prefix('?')
+        .map(|q| q.split('#').next().unwrap_or(q));
+    let key = query_part.and_then(|q| {
+        q.split('&').find_map(|pair| {
+            let (k, v) = pair.split_once('=')?;
+            (k == "qrcode" && is_safe_qr_key(v)).then(|| v.to_string())
+        })
+    });
+    Some((trimmed.to_string(), key))
+}
+
+fn resolve_kugou_qr_authorize_target(req: &AuthActionRequest) -> Option<(String, Option<String>)> {
+    let req_key = req
+        .key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| is_safe_qr_key(k))
+        .map(ToOwned::to_owned);
+    if let Some(extra) = req.extraJson.as_deref() {
+        if let Ok(val) = serde_json::from_str::<Value>(extra) {
+            if let Some(raw_url) = val
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let (url, url_key) = validate_kugou_qr_url(raw_url)?;
+                return Some((url, url_key.or(req_key)));
+            }
+        }
+    }
+    let key = req_key?;
+    let url = format!(
+        "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode={}",
+        key
+    );
+    Some((url, Some(key)))
+}
 
 #[cfg(test)]
 mod tests {
@@ -2678,5 +2829,87 @@ mod tests {
         let mut r = WireReader::new(&bytes);
         assert_eq!(TrackTags::read(&mut r).unwrap(), track_tags);
         assert!(r.finish().is_ok());
+    }
+
+    #[test]
+    fn test_contract_rev5_qr_scan_confirm_cancel() {
+        let session = KugouSession::new("kugou".into(), None, None, None);
+        let dispatch_auth = |req: AuthActionRequest| -> AuthActionResult {
+            let mut w = WireWriter::new();
+            req.write(&mut w);
+            let resp = session.dispatch(OP_AUTHENTICATE, &w.finish());
+            assert_eq!(resp[0], 0);
+            let mut r = WireReader::new(&resp[1..]);
+            let res = AuthActionResult::read(&mut r).unwrap();
+            assert!(r.finish().is_ok());
+            res
+        };
+
+        let qr_url = "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=abc_123-XYZ";
+        // qr.scan with trusted URL
+        let scan = dispatch_auth(AuthActionRequest {
+            action: "qr.scan".into(),
+            extraJson: Some(format!(r#"{{"url":"{}"}}"#, qr_url)),
+            ..Default::default()
+        });
+        assert!(scan.success);
+        assert!(scan.challenge);
+        assert_eq!(scan.key.as_deref(), Some("abc_123-XYZ"));
+        assert_eq!(scan.verifyUrl.as_deref(), Some(qr_url));
+
+        // qr.scan with key only
+        let scan_key = dispatch_auth(AuthActionRequest {
+            action: "qr.scan".into(),
+            key: Some("only-key-9".into()),
+            ..Default::default()
+        });
+        assert!(scan_key.success);
+        assert!(scan_key.challenge);
+        assert_eq!(
+            scan_key.verifyUrl.as_deref(),
+            Some("https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=only-key-9")
+        );
+
+        // qr.confirm returns web-wait challenge without pretending direct confirmation succeeded
+        let confirm = dispatch_auth(AuthActionRequest {
+            action: "qr.confirm".into(),
+            key: Some("abc_123-XYZ".into()),
+            extraJson: Some(format!(r#"{{"url":"{}"}}"#, qr_url)),
+            ..Default::default()
+        });
+        assert!(!confirm.success);
+        assert!(confirm.challenge);
+        assert_eq!(confirm.key.as_deref(), Some("abc_123-XYZ"));
+        assert_eq!(confirm.verifyUrl.as_deref(), Some(qr_url));
+
+        // Reject untrusted hosts, http, userinfo spoof, path traversal, and backslash
+        for bad_url in [
+            "https://evil.example/apps/loginQRCode/html/index.html?qrcode=abc",
+            "http://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=abc",
+            "https://h5.kugou.com@evil.example/apps/loginQRCode/html/index.html?qrcode=abc",
+            "https://h5.kugou.com/apps/loginQRCode/../other?qrcode=abc",
+            "https://h5.kugou.com/apps/loginQRCode/..\\other?qrcode=abc",
+            "https://h5.kugou.com/other?qrcode=abc",
+        ] {
+            let res = dispatch_auth(AuthActionRequest {
+                action: "qr.scan".into(),
+                key: Some("should-not-fallback".into()),
+                extraJson: Some(json!({ "url": bad_url }).to_string()),
+                ..Default::default()
+            });
+            assert!(!res.success, "should reject {bad_url}");
+            assert!(!res.challenge, "should not challenge {bad_url}");
+            assert_eq!(res.verifyUrl, None, "should not return verifyUrl for {bad_url}");
+        }
+
+        // qr.cancel
+        let cancel = dispatch_auth(AuthActionRequest {
+            action: "qr.cancel".into(),
+            key: Some("abc_123-XYZ".into()),
+            ..Default::default()
+        });
+        assert!(cancel.success);
+        assert!(!cancel.challenge);
+        assert_eq!(cancel.key.as_deref(), Some("abc_123-XYZ"));
     }
 }
